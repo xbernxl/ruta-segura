@@ -125,7 +125,13 @@
             <span class="route-name">{{ route.label }}</span>
             <Tag
               :value="route.warnings_count === 0 ? 'Sin alertas' : `${route.warnings_count} alertas`"
-              :severity="route.warnings_count === 0 ? 'success' : 'warn'"
+              :severity="
+                route.warnings_count === 0
+                  ? 'success'
+                  : route.warnings_count >= 3
+                    ? 'danger'
+                    : 'warn'
+              "
             />
           </div>
           <div class="route-card-meta">

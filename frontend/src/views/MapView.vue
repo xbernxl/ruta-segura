@@ -12,6 +12,17 @@
       <Button label="Cancelar" text size="small" @click="mapPickMode = null" />
     </div>
 
+    <!-- Aviso en móviles para desbloquear audio en iOS Safari / Chrome -->
+    <button
+      v-if="showMobileAudioPrompt"
+      type="button"
+      class="audio-unlock-pill"
+      @click="handleActivateMobileAudio"
+    >
+      <i class="pi pi-volume-up"></i>
+      <span>Toca aquí para activar alertas de voz</span>
+    </button>
+
     <!-- Mapa 100% pantalla completa (OpenStreetMap) -->
     <RiskMap
       ref="riskMapRef"
@@ -76,6 +87,20 @@
         @click="toggleVoiceAlerts"
       >
         <i :class="locationStore.voiceAlertsEnabled ? 'pi pi-volume-up' : 'pi pi-volume-off'"></i>
+      </button>
+
+      <button
+        type="button"
+        class="dock-btn"
+        :class="{ active: wakeLockEnabled }"
+        v-tooltip.bottom="
+          wakeLockEnabled
+            ? 'Modo recorrido activo (pantalla encendida)'
+            : 'Mantener pantalla encendida durante el recorrido'
+        "
+        @click="toggleScreenWakeLock"
+      >
+        <i :class="wakeLockEnabled ? 'pi pi-bolt' : 'pi pi-eye'"></i>
       </button>
 
       <button
@@ -245,13 +270,25 @@ import ConfirmDialog from '@/components/reports/ConfirmDialog.vue'
 import ProximityBanner from '@/components/alerts/ProximityBanner.vue'
 
 import { api } from '@/services/api'
-import { testVoiceAlert, unlockMobileAudio, VOICE_OPTIONS } from '@/services/geofence'
+import {
+  isMobileAudioUnlocked,
+  speakNaturalText,
+  testVoiceAlert,
+  unlockMobileAudio,
+  VOICE_OPTIONS
+} from '@/services/geofence'
+import { useScreenWakeLock } from '@/services/wakeLock'
 import { useAlertsStore } from '@/stores/alertsStore'
 import { useLocationStore } from '@/stores/locationStore'
 
 const toast = useToast()
 const alertsStore = useAlertsStore()
 const locationStore = useLocationStore()
+const {
+  enabled: wakeLockEnabled,
+  toggle: toggleWakeLock,
+  disable: disableWakeLock
+} = useScreenWakeLock()
 const riskMapRef = ref(null)
 const filtersPopover = ref(null)
 
@@ -313,6 +350,19 @@ function toggleFiltersPanel(event) {
   filtersPopover.value?.toggle(event)
 }
 
+const isTouchDevice =
+  typeof window !== 'undefined' &&
+  (window.matchMedia?.('(pointer: coarse)')?.matches || 'ontouchstart' in window)
+
+const showMobileAudioPrompt = computed(
+  () => isTouchDevice && locationStore.voiceAlertsEnabled && !isMobileAudioUnlocked.value
+)
+
+function handleActivateMobileAudio() {
+  unlockMobileAudio()
+  speakNaturalText('Alertas de voz activadas.', locationStore.voiceName)
+}
+
 async function handleTestVoice() {
   unlockMobileAudio()
   testingVoice.value = true
@@ -335,6 +385,39 @@ function toggleVoiceAlerts() {
       ? 'Te avisaremos con voz si te acercas a una zona roja o reporte en vivo.'
       : 'Solo verás alertas visuales en pantalla.',
     life: 2600
+  })
+}
+
+async function toggleScreenWakeLock() {
+  unlockMobileAudio()
+  const result = await toggleWakeLock()
+  if (result.reason === 'unsupported') {
+    toast.add({
+      severity: 'warn',
+      summary: 'No compatible en este navegador',
+      detail: 'Tu navegador no soporta mantener la pantalla encendida automáticamente.',
+      life: 3500
+    })
+    return
+  }
+  if (result.reason === 'rejected') {
+    toast.add({
+      severity: 'warn',
+      summary: 'No se pudo activar pantalla fija',
+      detail: 'El sistema operativo restringió el Wake Lock (revisa ahorro de batería).',
+      life: 3500
+    })
+    return
+  }
+  toast.add({
+    severity: 'info',
+    summary: result.enabled
+      ? 'Modo recorrido activado'
+      : 'Modo recorrido desactivado',
+    detail: result.enabled
+      ? 'La pantalla permanecerá encendida mientras llevas la app abierta.'
+      : 'El dispositivo volverá a bloquear la pantalla normalmente.',
+    life: 2800
   })
 }
 
@@ -552,6 +635,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   locationStore.stopWatching()
   alertsStore.disconnectRealtime()
+  disableWakeLock()
 })
 </script>
 
@@ -601,6 +685,27 @@ onBeforeUnmount(() => {
   color: #ffffff;
   font-size: 0.84rem;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.audio-unlock-pill {
+  position: absolute;
+  bottom: 5.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1060;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.05rem;
+  border: 0;
+  border-radius: 999px;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
 }
 
 .top-right-dock {

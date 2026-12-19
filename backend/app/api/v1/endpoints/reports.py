@@ -1,13 +1,14 @@
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from geoalchemy2.elements import WKTElement
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.rate_limit import SlidingWindowRateLimiter
 from app.core.security import hash_device_token
 from app.models.confirmation import ReportConfirmation
 from app.models.report import LiveReport
@@ -23,6 +24,17 @@ from app.services.trust_score import (
 from app.services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/reports", tags=["Live Reports"])
+
+_create_report_limiter = SlidingWindowRateLimiter(
+    max_requests=3,
+    window_seconds=300,
+    detail="Has enviado demasiados reportes seguidos (máximo 3 cada 5 minutos).",
+)
+_confirm_report_limiter = SlidingWindowRateLimiter(
+    max_requests=15,
+    window_seconds=300,
+    detail="Has realizado demasiadas validaciones seguidas.",
+)
 
 
 async def _get_or_create_anonymous_user(
@@ -63,9 +75,11 @@ async def get_nearby_reports(
 @router.post("", response_model=LiveReportPublic, status_code=status.HTTP_201_CREATED)
 async def create_live_report(
     payload: LiveReportCreate,
+    request: Request,
     x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
     db: AsyncSession = Depends(get_db),
 ) -> LiveReportPublic:
+    _create_report_limiter.check(request, x_device_id)
     settings = get_settings()
 
     gps_distance_m: float | None = None
@@ -133,10 +147,12 @@ async def create_live_report(
 async def confirm_live_report(
     report_id: UUID,
     payload: LiveReportConfirm,
+    request: Request,
     x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
     db: AsyncSession = Depends(get_db),
 ) -> LiveReportPublic:
     """Confirmación cruzada estilo Waze: ¿Sigues viendo riesgo aquí? Sí / No."""
+    _confirm_report_limiter.check(request, x_device_id)
     result = await db.execute(select(LiveReport).where(LiveReport.id == report_id))
     report = result.scalar_one_or_none()
     if report is None:

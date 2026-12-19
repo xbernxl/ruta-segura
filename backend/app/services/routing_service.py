@@ -61,10 +61,22 @@ async def calculate_safe_routes(
             )
         )
 
-    if request.avoid_risk_zones:
+    if request.avoid_risk_zones and scored_routes:
+        fastest = min(scored_routes, key=lambda r: r.duration_s)
         scored_routes.sort(key=lambda r: (r.risk_score, r.duration_s))
-        if scored_routes:
-            scored_routes[0].label = "Ruta más segura sugerida"
+
+        safest = scored_routes[0]
+        if safest is fastest:
+            safest.label = "Ruta más segura y rápida"
+        else:
+            extra_min = max(1, round((safest.duration_s - fastest.duration_s) / 60))
+            safest.label = f"Ruta más segura (+{extra_min} min)"
+
+        for idx, route in enumerate(scored_routes[1:], start=2):
+            if route is fastest and route.risk_score > safest.risk_score:
+                route.label = "Más rápida (mayor riesgo)"
+            else:
+                route.label = f"Alternativa {idx}"
 
     return scored_routes
 
@@ -72,28 +84,35 @@ async def calculate_safe_routes(
 def _score_route_against_risks(
     route_coords: list[list[float]],
     risk_points: list[dict],
-    danger_buffer_m: float = 180.0,
+    live_buffer_m: float = 200.0,
 ) -> tuple[float, int]:
-    """Calcula un índice de riesgo muestreando los nodos de la ruta."""
+    """Calcula un índice de riesgo respetando el radio real de cada zona y reportes en vivo."""
     if not route_coords or not risk_points:
         return 0.0, 0
 
-    sampled = route_coords[:: max(len(route_coords) // 40, 1)]
-    triggered_ids = set()
+    step = max(len(route_coords) // 120, 1)
+    sampled = route_coords[::step]
+    if route_coords[-1] != sampled[-1]:
+        sampled.append(route_coords[-1])
+
+    triggered_keys: set[str] = set()
     total_risk = 0.0
 
     for point in risk_points:
-        p_id = str(point.get("id"))
-        if p_id in triggered_ids:
+        kind = "hist" if "risk_weight" in point else "live"
+        p_key = f"{kind}:{point.get('id')}"
+        if p_key in triggered_keys:
             continue
+
         p_lat = float(point["lat"])
         p_lng = float(point["lng"])
         weight = float(point.get("trust_score") or point.get("risk_weight") or 1.0)
+        buffer_m = float(point.get("radius_m") or live_buffer_m)
 
         for r_lat, r_lng in sampled:
-            if haversine_distance_m(r_lat, r_lng, p_lat, p_lng) <= danger_buffer_m:
-                triggered_ids.add(p_id)
+            if haversine_distance_m(r_lat, r_lng, p_lat, p_lng) <= buffer_m:
+                triggered_keys.add(p_key)
                 total_risk += weight
                 break
 
-    return round(total_risk, 2), len(triggered_ids)
+    return round(total_risk, 2), len(triggered_keys)

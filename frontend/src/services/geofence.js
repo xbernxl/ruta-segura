@@ -1,3 +1,5 @@
+import { ref } from 'vue'
+
 const API_BASE =
   import.meta.env.VITE_API_URL ||
   (import.meta.env.PROD ? '/api/v1' : 'http://localhost:8000/api/v1')
@@ -29,6 +31,7 @@ let sharedAudio = null
 let sharedAudioCtx = null
 let currentObjectUrl = null
 let audioUnlocked = false
+export const isMobileAudioUnlocked = ref(false)
 
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
@@ -74,6 +77,7 @@ export function unlockMobileAudio() {
           audio.pause()
           audio.currentTime = 0
           audioUnlocked = true
+          isMobileAudioUnlocked.value = true
         }).catch(() => {})
       }
     }
@@ -229,6 +233,7 @@ export async function speakNaturalText(text, voice = 'es-CO-SalomeNeural') {
     audio.load()
     await audio.play()
     audioUnlocked = true
+    isMobileAudioUnlocked.value = true
   } catch {
     speakWithBrowserFallback(text)
   }
