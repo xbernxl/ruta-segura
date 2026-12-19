@@ -1,0 +1,21 @@
+{$APP_DOMAIN::80} {
+    encode gzip
+
+    # Backend FastAPI (REST + WebSockets + TTS neuronal)
+    handle /api/* {
+        reverse_proxy backend:8000
+    }
+
+    handle /docs* {
+        reverse_proxy backend:8000
+    }
+
+    handle /openapi.json {
+        reverse_proxy backend:8000
+    }
+
+    # Frontend Vue 3 + PrimeVue (SPA)
+    handle {
+        reverse_proxy frontend:80
+    }
+}

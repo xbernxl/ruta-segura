@@ -1,0 +1,74 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: #0b1120;
+  color: #f8fafc;
+  overflow: hidden;
+}
+
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  font-family: inherit;
+}
+
+/* Posicionar zoom discretamente debajo del dock superior derecho */
+.leaflet-top.leaflet-right {
+  top: 4.25rem;
+  right: 0.4rem;
+}
+
+.leaflet-control-zoom {
+  border: none !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25) !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+}
+
+.app-dark .leaflet-control-zoom a {
+  background-color: rgba(15, 23, 42, 0.9) !important;
+  color: #e2e8f0 !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2) !important;
+}
+
+.app-dark .leaflet-control-zoom a:hover {
+  background-color: rgba(30, 41, 59, 0.96) !important;
+}
+
+/* Popups y tooltips coherentes con el modo oscuro */
+.app-dark .leaflet-popup-content-wrapper,
+.app-dark .leaflet-popup-tip {
+  background: rgba(15, 23, 42, 0.95) !important;
+  color: #e2e8f0 !important;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45) !important;
+}
+
+.app-dark .leaflet-popup-close-button {
+  color: #94a3b8 !important;
+}
+
+.app-dark .leaflet-tooltip {
+  background: rgba(15, 23, 42, 0.92) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(148, 163, 184, 0.25) !important;
+  border-radius: 6px;
+}
+
+.leaflet-popup-content {
+  margin: 12px 14px !important;
+  line-height: 1.45;
+  font-size: 0.84rem;
+}

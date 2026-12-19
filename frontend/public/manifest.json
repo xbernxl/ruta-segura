@@ -1,0 +1,10 @@
+{
+  "name": "Ruta Segura",
+  "short_name": "RutaSegura",
+  "description": "Alertas comunitarias y mapa de calor de seguridad urbana en tiempo real",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "es"
+}
