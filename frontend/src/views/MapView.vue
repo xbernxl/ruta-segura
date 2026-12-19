@@ -380,6 +380,7 @@ async function handleLocateMe() {
 
 function handleUserDragged({ lat, lng }) {
   locationStore.setManualLocation(lat, lng)
+  runGeofenceCheck()
   refreshMap()
 }
 
@@ -409,6 +410,7 @@ function handleMapClick({ lat, lng }) {
     locationStore.setManualLocation(lat, lng)
     mapPickMode.value = null
     riskMapRef.value?.centerOnUser(15)
+    runGeofenceCheck()
     refreshMap()
     return
   }

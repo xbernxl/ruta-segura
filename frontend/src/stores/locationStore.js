@@ -294,6 +294,7 @@ export const useLocationStore = defineStore('location', () => {
     gpsStatus.value = 'manual'
     gpsError.value = null
     alertedZoneIds.clear()
+    alertedReportIds.clear()
     saveLocation({ lat: newLat, lng: newLng, accuracyM: 10, manual: true })
   }
 
@@ -307,10 +308,11 @@ export const useLocationStore = defineStore('location', () => {
   function evaluateGeofence(
     liveReports = [],
     historicalZones = [],
-    { transportMode = 'todos', timeSlot = 'todas', minHistoricalRisk = 0.75 } = {}
+    { transportMode = 'todos', timeSlot = 'todas', minHistoricalRisk = 0.6 } = {}
   ) {
     // 1. Prioridad máxima: alertas comunitarias en vivo (< 200 m)
     let closestLive = null
+    const currentlyNearReportIds = new Set()
     for (const report of liveReports) {
       if (!report.is_active || report.trust_score < 0.35) continue
       if (
@@ -322,9 +324,16 @@ export const useLocationStore = defineStore('location', () => {
       }
       const distanceM = haversineDistanceMeters(lat.value, lng.value, report.lat, report.lng)
       if (distanceM <= ALERT_RADIUS_M) {
+        currentlyNearReportIds.add(report.id)
         if (!closestLive || distanceM < closestLive.distanceM) {
           closestLive = { type: 'live', report, distanceM }
         }
+      }
+    }
+
+    for (const prevReportId of [...alertedReportIds]) {
+      if (!currentlyNearReportIds.has(prevReportId)) {
+        alertedReportIds.delete(prevReportId)
       }
     }
 
@@ -340,15 +349,17 @@ export const useLocationStore = defineStore('location', () => {
       return
     }
 
-    // 2. Zonas rojas históricas según hora real (o filtrada) y modo de transporte
-    const effectiveSlot = timeSlot !== 'todas' ? timeSlot : getCurrentTimeSlot()
+    // 2. Zonas rojas históricas según filtro de franja/transporte
+    // Si el usuario tiene el filtro en 'todas', todas las zonas visibles pueden alertar,
+    // priorizando las que coinciden con la franja horaria actual si hay solapamiento.
+    const currentSlot = getCurrentTimeSlot()
     let closestZoneWarning = null
     const currentlyNearZoneIds = new Set()
 
     for (const zone of historicalZones) {
       if (zone.risk_weight < minHistoricalRisk) continue
 
-      const matchesSlot = zone.time_slot === effectiveSlot
+      const matchesSlot = timeSlot === 'todas' || zone.time_slot === timeSlot
       const matchesMode =
         transportMode === 'todos' ||
         zone.transport_mode === 'todos' ||
@@ -363,13 +374,22 @@ export const useLocationStore = defineStore('location', () => {
       if (distanceM <= alertThreshold) {
         currentlyNearZoneIds.add(zone.id)
         const edgeDistance = Math.max(0, distanceM - zoneRadius)
-        if (!closestZoneWarning || edgeDistance < closestZoneWarning.edgeDistance) {
+        const matchesCurrentHour = zone.time_slot === currentSlot
+
+        const isBetterCandidate =
+          !closestZoneWarning ||
+          (matchesCurrentHour && !closestZoneWarning.matchesCurrentHour && edgeDistance <= 100) ||
+          (matchesCurrentHour === closestZoneWarning.matchesCurrentHour &&
+            edgeDistance < closestZoneWarning.edgeDistance)
+
+        if (isBetterCandidate) {
           closestZoneWarning = {
             type: 'historical',
             zone,
             distanceM: edgeDistance,
             insideZone: distanceM <= zoneRadius,
-            activeTimeSlot: effectiveSlot,
+            activeTimeSlot: timeSlot !== 'todas' ? timeSlot : zone.time_slot,
+            matchesCurrentHour,
             edgeDistance
           }
         }

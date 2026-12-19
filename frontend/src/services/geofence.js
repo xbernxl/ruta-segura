@@ -143,7 +143,6 @@ export async function speakNaturalText(text, voice = 'es-CO-SalomeNeural') {
       speakWithBrowserFallback(text)
     }
 
-    await new Promise((r) => setTimeout(r, 180))
     await audio.play()
   } catch {
     speakWithBrowserFallback(text)
