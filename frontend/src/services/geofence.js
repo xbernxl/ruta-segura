@@ -25,7 +25,76 @@ export const TIME_SLOT_LABELS = {
   noche: 'Noche (18–24h)'
 }
 
-let currentAudio = null
+let sharedAudio = null
+let sharedAudioCtx = null
+let currentObjectUrl = null
+let audioUnlocked = false
+
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
+
+function getSharedAudio() {
+  if (typeof Audio === 'undefined') return null
+  if (!sharedAudio) {
+    sharedAudio = new Audio()
+    sharedAudio.preload = 'auto'
+    sharedAudio.setAttribute('playsinline', 'true')
+    sharedAudio.setAttribute('webkit-playsinline', 'true')
+  }
+  return sharedAudio
+}
+
+function getSharedAudioContext() {
+  if (typeof window === 'undefined') return null
+  const AudioCtx = window.AudioContext || window.webkitAudioContext
+  if (!AudioCtx) return null
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx()
+  }
+  return sharedAudioCtx
+}
+
+/**
+ * Desbloquea la reproducción de audio en Safari iOS / móviles durante la primera
+ * interacción táctil del usuario, permitiendo luego reproducir alertas tras fetch/GPS.
+ */
+export function unlockMobileAudio() {
+  try {
+    const ctx = getSharedAudioContext()
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {})
+    }
+
+    const audio = getSharedAudio()
+    if (audio && !audioUnlocked) {
+      audio.src = SILENT_WAV_DATA_URI
+      const p = audio.play()
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          audio.pause()
+          audio.currentTime = 0
+          audioUnlocked = true
+        }).catch(() => {})
+      }
+    }
+  } catch {
+    // Ignorar si aún no hay gesto válido
+  }
+}
+
+if (typeof window !== 'undefined') {
+  const onFirstGesture = () => {
+    unlockMobileAudio()
+    if (audioUnlocked) {
+      window.removeEventListener('touchstart', onFirstGesture)
+      window.removeEventListener('pointerdown', onFirstGesture)
+      window.removeEventListener('click', onFirstGesture)
+    }
+  }
+  window.addEventListener('touchstart', onFirstGesture, { passive: true })
+  window.addEventListener('pointerdown', onFirstGesture, { passive: true })
+  window.addEventListener('click', onFirstGesture, { passive: true })
+}
 
 export function getCurrentTimeSlot(date = new Date()) {
   const hour = date.getHours()
@@ -51,9 +120,11 @@ export function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
  */
 function playSoftChime() {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
+    const ctx = getSharedAudioContext()
+    if (!ctx) return
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {})
+    }
     const now = ctx.currentTime
 
     const notes = [587.33, 880.0] // Re5 -> La5 suave
@@ -72,8 +143,6 @@ function playSoftChime() {
       osc.start(now + idx * 0.11)
       osc.stop(now + idx * 0.11 + 0.2)
     })
-
-    setTimeout(() => ctx.close().catch(() => {}), 600)
   } catch {
     // Ignorar si AudioContext está bloqueado
   }
@@ -115,9 +184,13 @@ function speakWithBrowserFallback(text) {
 export async function speakNaturalText(text, voice = 'es-CO-SalomeNeural') {
   if (!text) return
 
-  if (currentAudio) {
-    currentAudio.pause()
-    currentAudio = null
+  const audio = getSharedAudio()
+  if (audio) {
+    audio.pause()
+  }
+  if (currentObjectUrl) {
+    URL.revokeObjectURL(currentObjectUrl)
+    currentObjectUrl = null
   }
 
   playSoftChime()
@@ -131,19 +204,31 @@ export async function speakNaturalText(text, voice = 'es-CO-SalomeNeural') {
 
     const blob = await response.blob()
     const objectUrl = URL.createObjectURL(blob)
-    const audio = new Audio(objectUrl)
-    currentAudio = audio
+    currentObjectUrl = objectUrl
+
+    if (!audio) {
+      speakWithBrowserFallback(text)
+      return
+    }
 
     audio.onended = () => {
-      URL.revokeObjectURL(objectUrl)
-      if (currentAudio === audio) currentAudio = null
+      if (currentObjectUrl === objectUrl) {
+        URL.revokeObjectURL(objectUrl)
+        currentObjectUrl = null
+      }
     }
     audio.onerror = () => {
-      URL.revokeObjectURL(objectUrl)
+      if (currentObjectUrl === objectUrl) {
+        URL.revokeObjectURL(objectUrl)
+        currentObjectUrl = null
+      }
       speakWithBrowserFallback(text)
     }
 
+    audio.src = objectUrl
+    audio.load()
     await audio.play()
+    audioUnlocked = true
   } catch {
     speakWithBrowserFallback(text)
   }

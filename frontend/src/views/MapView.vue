@@ -245,7 +245,7 @@ import ConfirmDialog from '@/components/reports/ConfirmDialog.vue'
 import ProximityBanner from '@/components/alerts/ProximityBanner.vue'
 
 import { api } from '@/services/api'
-import { testVoiceAlert, VOICE_OPTIONS } from '@/services/geofence'
+import { testVoiceAlert, unlockMobileAudio, VOICE_OPTIONS } from '@/services/geofence'
 import { useAlertsStore } from '@/stores/alertsStore'
 import { useLocationStore } from '@/stores/locationStore'
 
@@ -314,6 +314,7 @@ function toggleFiltersPanel(event) {
 }
 
 async function handleTestVoice() {
+  unlockMobileAudio()
   testingVoice.value = true
   try {
     await testVoiceAlert(locationStore.voiceName)
@@ -323,6 +324,7 @@ async function handleTestVoice() {
 }
 
 function toggleVoiceAlerts() {
+  unlockMobileAudio()
   locationStore.voiceAlertsEnabled = !locationStore.voiceAlertsEnabled
   toast.add({
     severity: 'info',
